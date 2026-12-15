@@ -1,0 +1,61 @@
+@page "/siniestros/nuevo"
+@inherits PaginaBase
+
+<PageTitle>Abrir un parte · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente,Cliente">
+    <h1>Abrir un parte</h1>
+    <p class="suave">Se puede abrir hasta 30 días después del suceso, si la póliza estaba activa ese día.</p>
+
+    <section class="tarjeta estrecha">
+        <form class="rejilla" @onsubmit="AbrirAsync">
+            <label class="doble">Póliza
+                <select @bind="polizaId">
+                    <option value="0">Elige la póliza</option>
+                    @foreach (var p in polizas)
+                    {
+                        <option value="@p.Id">@p.Numero · @p.Producto · @p.BienAsegurado@(Sesion.EsGestion ? $" · {p.Cliente}" : "")</option>
+                    }
+                </select>
+                <Campo Texto="@ErrorDe("PolizaId")" />
+            </label>
+            <label>Fecha del suceso <input type="date" @bind="fechaSuceso" max="@DateTime.Today.ToString("yyyy-MM-dd")" /></label>
+            <label>Importe que reclamas (€) <input type="number" step="0.01" @bind="importe" /><Campo Texto="@ErrorDe("ImporteReclamado")" /></label>
+            <label class="doble">Qué ha pasado
+                <textarea rows="4" @bind="descripcion" placeholder="Cuéntalo con tus palabras: qué, dónde y cómo."></textarea>
+                <Campo Texto="@ErrorDe("Descripcion")" />
+            </label>
+            <div class="doble">
+                <Alertas Error="@Error" />
+                <button class="boton" type="submit" disabled="@(Ocupado || polizaId == 0)">Abrir el parte</button>
+            </div>
+        </form>
+    </section>
+</Protegido>
+
+@code {
+    [SupplyParameterFromQuery] public int? PolizaId { get; set; }
+
+    private IReadOnlyList<PolizaResumenDto> polizas = [];
+    private int polizaId;
+    private DateOnly fechaSuceso = DateOnly.FromDateTime(DateTime.Today);
+    private decimal importe;
+    private string descripcion = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente, Roles.Cliente)) return;
+        // Se ofrecen todas las emitidas: si no estaba activa ese día, la API lo dirá con el motivo.
+        await IntentarAsync(async () => polizas = (await Api.GetAsync<Pagina<PolizaResumenDto>>("/api/polizas?tamanoPagina=100"))
+            .Elementos.Where(p => p.Numero is not null).ToList());
+        polizaId = PolizaId ?? 0;
+    }
+
+    private async Task AbrirAsync()
+    {
+        SiniestroDetalleDto? siniestro = null;
+        if (await IntentarAsync(async () => siniestro = await Api.PostAsync<SiniestroDetalleDto>("/api/siniestros",
+                new AbrirSiniestroRequest(polizaId, fechaSuceso, descripcion, importe))))
+            Nav.NavigateTo($"/siniestros/{siniestro!.Id}");
+    }
+}

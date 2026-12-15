@@ -1,0 +1,72 @@
+@page "/clientes/{Id:int}"
+@inherits PaginaBase
+
+<PageTitle>@(cliente is null ? "Cliente" : $"{cliente.Nombre} {cliente.Apellidos}") · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente">
+    <p><a href="/clientes">← Clientes</a></p>
+    <Alertas Error="@Error" />
+
+    @if (cliente is not null)
+    {
+        <div class="titulo">
+            <div>
+                <h1>@cliente.Nombre @cliente.Apellidos</h1>
+                <p class="suave">DNI @cliente.Dni · @cliente.Email · @cliente.Telefono</p>
+            </div>
+            <a class="boton" href="/polizas/nueva?clienteId=@cliente.Id">Nueva póliza</a>
+        </div>
+
+        <section class="tarjeta">
+            <h2>Pólizas</h2>
+            @if (polizas is null || polizas.Elementos.Count == 0)
+            {
+                <p class="suave">Todavía no tiene pólizas.</p>
+            }
+            else
+            {
+                <div class="tabla">
+                    <table>
+                        <thead><tr><th>Número</th><th>Producto</th><th class="ocultar-movil">Bien asegurado</th><th>Vigencia</th><th class="num">Prima</th><th>Estado</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in polizas.Elementos)
+                            {
+                                <tr class="enlace" @onclick='() => Nav.NavigateTo($"/polizas/{p.Id}")'>
+                                    <td><a href="/polizas/@p.Id">@(p.Numero ?? "Borrador")</a></td>
+                                    <td>@p.Producto</td>
+                                    <td class="ocultar-movil">@p.BienAsegurado</td>
+                                    <td>@Fecha(p.FechaInicio) – @Fecha(p.FechaFin)</td>
+                                    <td class="num">@Euros(p.PrimaAnual)</td>
+                                    <td><Etiqueta Estado="@p.Estado.ToString()" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="tarjeta">
+            <details>
+                <summary><h2>Datos del cliente</h2></summary>
+                <FormularioCliente Cliente="cliente" Guardado="c => cliente = c" />
+            </details>
+        </section>
+    }
+</Protegido>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private ClienteDto? cliente;
+    private Pagina<PolizaResumenDto>? polizas;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente)) return;
+        await IntentarAsync(async () =>
+        {
+        cliente = await Api.GetAsync<ClienteDto>($"/api/clientes/{Id}");
+        polizas = await Api.GetAsync<Pagina<PolizaResumenDto>>($"/api/polizas?clienteId={Id}&tamanoPagina=50");
+        });
+    }
+}

@@ -1,0 +1,23 @@
+@* Enseña el contenido solo a quien tiene sesión y alguno de los roles indicados. *@
+<AuthorizeView Roles="@Roles">
+    <Authorized>@ChildContent</Authorized>
+    <NotAuthorized>
+        @if (context.User.Identity?.IsAuthenticated == true)
+        {
+            <div class="vacio">
+                <h1>Sin permiso</h1>
+                <p>Esta parte no está disponible para tu tipo de usuario.</p>
+                <a class="boton" href="/">Volver al inicio</a>
+            </div>
+        }
+        else
+        {
+            <IrA Url="/login" />
+        }
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [Parameter] public string? Roles { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

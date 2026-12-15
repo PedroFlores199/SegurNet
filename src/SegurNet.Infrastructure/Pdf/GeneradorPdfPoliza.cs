@@ -86,8 +86,9 @@ public class GeneradorPdfPoliza : IGeneradorPdfPoliza
                     });
                     t.Header(h =>
                     {
-                        foreach (var titulo in new[] { "Recibo", "Vencimiento", "Estado", "Importe" })
+                        foreach (var titulo in new[] { "Recibo", "Vencimiento", "Estado" })
                             h.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten1).PaddingBottom(4).Text(titulo).Bold();
+                        h.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten1).PaddingBottom(4).AlignRight().Text("Importe").Bold();
                     });
                     foreach (var r in p.Recibos)
                     {

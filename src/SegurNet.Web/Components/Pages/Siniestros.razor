@@ -1,0 +1,84 @@
+@page "/siniestros"
+@inherits PaginaBase
+
+<PageTitle>@Titulo · SegurNet</PageTitle>
+
+<Protegido>
+    <div class="titulo">
+        <h1>@Titulo</h1>
+        @if (!Sesion.EnRol(Roles.Perito))
+        {
+            <a class="boton" href="/siniestros/nuevo">Abrir un parte</a>
+        }
+    </div>
+
+    <div class="filtros">
+        <select @bind="estado" @bind:after="() => CargarAsync(1)">
+            <option value="">Todos los estados</option>
+            @foreach (var e in Enum.GetValues<EstadoSiniestro>())
+            {
+                <option value="@e">@Texto(e.ToString())</option>
+            }
+        </select>
+        @if (Sesion.EnRol(Roles.Administrador))
+        {
+            <label class="casilla"><input type="checkbox" @bind="soloPendientes" @bind:after="() => CargarAsync(1)" /> Solo pendientes de mi aprobación</label>
+        }
+    </div>
+
+    <Alertas Error="@Error" />
+
+    @if (pagina is null)
+    {
+        <p class="suave">Cargando…</p>
+    }
+    else if (pagina.Total == 0)
+    {
+        <p class="vacio">@(Sesion.EnRol(Roles.Perito) ? "No tienes siniestros asignados." : "No hay siniestros.")</p>
+    }
+    else
+    {
+        <div class="tabla">
+            <table>
+                <thead>
+                    <tr><th>Número</th><th class="ocultar-movil">Póliza</th>@if (!Sesion.EnRol(Roles.Cliente)) { <th>Cliente</th> }<th>Suceso</th><th class="num">Reclamado</th><th class="num ocultar-movil">Valorado</th>@if (!Sesion.EnRol(Roles.Perito)) { <th class="ocultar-movil">Perito</th> }<th>Estado</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in pagina.Elementos)
+                    {
+                        <tr class="enlace" @onclick='() => Nav.NavigateTo($"/siniestros/{s.Id}")'>
+                            <td><a href="/siniestros/@s.Id">@s.Numero</a></td>
+                            <td class="ocultar-movil">@s.NumeroPoliza</td>
+                            @if (!Sesion.EnRol(Roles.Cliente)) { <td>@s.Cliente</td> }
+                            <td>@Fecha(s.FechaSuceso)</td>
+                            <td class="num">@Euros(s.ImporteReclamado)</td>
+                            <td class="num ocultar-movil">@Euros(s.ImporteValorado)</td>
+                            @if (!Sesion.EnRol(Roles.Perito)) { <td class="ocultar-movil">@(s.Perito ?? "—")</td> }
+                            <td><Etiqueta Estado="@s.Estado.ToString()" />@if (s.PendienteAprobacion) { <span class="etiqueta rojo">Por aprobar</span> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Paginador Actual="pagina.NumeroPagina" TotalPaginas="pagina.TotalPaginas" Cambiar="CargarAsync" />
+    }
+</Protegido>
+
+@code {
+    private Pagina<SiniestroResumenDto>? pagina;
+    private string estado = "";
+    private bool soloPendientes;
+
+    private string Titulo =>
+        Sesion.EnRol(Roles.Perito) ? "Mis siniestros asignados" :
+        Sesion.EnRol(Roles.Cliente) ? "Mis partes" : "Siniestros";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync()) await CargarAsync(1);
+    }
+
+    private Task CargarAsync(int numero) => IntentarAsync(async () =>
+        pagina = await Api.GetAsync<Pagina<SiniestroResumenDto>>(
+            $"/api/siniestros?estado={estado}&pendienteAprobacion={(soloPendientes ? "true" : "")}&pagina={numero}&tamanoPagina=15"));
+}

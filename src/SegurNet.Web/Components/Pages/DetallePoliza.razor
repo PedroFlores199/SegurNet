@@ -1,0 +1,166 @@
+@page "/polizas/{Id:int}"
+@inherits PaginaBase
+
+<PageTitle>Póliza @(poliza?.Numero ?? "") · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente,Cliente">
+    <p><a href="/polizas">← Pólizas</a></p>
+    <Alertas Error="@Error" Aviso="@Aviso" />
+
+    @if (poliza is not null)
+    {
+        <div class="titulo">
+            <div>
+                <h1>@(poliza.Numero ?? "Póliza en borrador") <Etiqueta Estado="@poliza.Estado.ToString()" /></h1>
+                <p class="suave">
+                    @poliza.Producto ·
+                    @if (Sesion.EsGestion)
+                    {
+                        <a href="/clientes/@poliza.ClienteId">@poliza.Cliente</a>
+                    }
+                    else
+                    {
+                        @poliza.Cliente
+                    }
+                    · del @Fecha(poliza.FechaInicio) al @Fecha(poliza.FechaFin)
+                </p>
+            </div>
+            <div class="acciones">
+                @if (poliza.Numero is not null)
+                {
+                    <button class="boton secundario" disabled="@Ocupado" @onclick="PdfAsync">Descargar PDF</button>
+                }
+                @if (Sesion.EsGestion && poliza.Estado == EstadoPoliza.Borrador)
+                {
+                    <button class="boton" disabled="@Ocupado" @onclick='() => AccionAsync("emitir", "Póliza emitida y recibos creados.")'>Emitir</button>
+                }
+                @if (Sesion.EsGestion && poliza.Estado == EstadoPoliza.Vencida && !poliza.Renovada)
+                {
+                    <button class="boton" disabled="@Ocupado" @onclick="RenovarAsync">Renovar</button>
+                }
+                @if (Sesion.EsGestion && poliza.Estado == EstadoPoliza.Activa)
+                {
+                    <button class="boton peligro" @onclick="() => anulando = !anulando">Anular</button>
+                }
+                @if (Sesion.EnRol(Roles.Cliente) && poliza.Estado is EstadoPoliza.Activa or EstadoPoliza.Suspendida)
+                {
+                    <a class="boton" href="/siniestros/nuevo?polizaId=@poliza.Id">Abrir un parte</a>
+                }
+            </div>
+        </div>
+
+        @if (anulando)
+        {
+            <form class="tarjeta en-linea" @onsubmit="AnularAsync">
+                <label>Motivo de la anulación <input @bind="motivo" required /></label>
+                <button class="boton peligro" type="submit" disabled="@Ocupado">Confirmar anulación</button>
+            </form>
+        }
+
+        <div class="dos-columnas">
+            <section class="tarjeta">
+                <h2>Datos</h2>
+                <dl class="datos">
+                    <dt>Prima anual</dt><dd>@Euros(poliza.PrimaAnual)</dd>
+                    <dt>Forma de pago</dt><dd>@poliza.FormaPago</dd>
+                    <dt>Valor asegurado</dt><dd>@Euros(poliza.ValorAsegurado)</dd>
+                    @if (poliza.Vivienda is { } v)
+                    {
+                        <dt>Vivienda</dt><dd>@v.Direccion</dd>
+                        <dt>Superficie</dt><dd>@v.MetrosCuadrados m² · construida en @v.AnioConstruccion</dd>
+                    }
+                    @if (poliza.Vehiculo is { } h)
+                    {
+                        <dt>Vehículo</dt><dd>@h.Marca @h.Modelo (@h.Anio) · @h.Matricula</dd>
+                        <dt>Conductor</dt><dd>@h.EdadConductor años</dd>
+                    }
+                    @if (poliza.PolizaAnteriorId is { } anterior)
+                    {
+                        <dt>Renueva a</dt><dd><a href="/polizas/@anterior">la póliza anterior</a></dd>
+                    }
+                </dl>
+            </section>
+
+            <section class="tarjeta">
+                <h2>Historial</h2>
+                <Historial Cambios="poliza.Historial" />
+            </section>
+        </div>
+
+        <section class="tarjeta">
+            <h2>Recibos</h2>
+            @if (poliza.Recibos.Count == 0)
+            {
+                <p class="suave">Los recibos se crean al emitir la póliza.</p>
+            }
+            else
+            {
+                <div class="tabla">
+                    <table>
+                        <thead><tr><th>Recibo</th><th>Vencimiento</th><th class="num">Importe</th><th>Estado</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var r in poliza.Recibos)
+                            {
+                                <tr>
+                                    <td>@r.Numero</td>
+                                    <td>@Fecha(r.FechaVencimiento)</td>
+                                    <td class="num">@Euros(r.Importe)</td>
+                                    <td><Etiqueta Estado="@r.Estado.ToString()" /> @(r.FechaPago is { } f ? $"el {Fecha(f)}" : "")</td>
+                                    <td class="num">
+                                        @if (r.Estado is EstadoRecibo.Pendiente or EstadoRecibo.Impagado)
+                                        {
+                                            <button class="boton pequeno" disabled="@Ocupado" @onclick="() => PagarAsync(r.Id)">Pagar</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</Protegido>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private PolizaDetalleDto? poliza;
+    private bool anulando;
+    private string motivo = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente, Roles.Cliente))
+            await IntentarAsync(async () => poliza = await Api.GetAsync<PolizaDetalleDto>($"/api/polizas/{Id}"));
+    }
+
+    private Task AccionAsync(string accion, string aviso) =>
+        IntentarAsync(async () => poliza = await Api.PostAsync<PolizaDetalleDto>($"/api/polizas/{Id}/{accion}"), aviso);
+
+    private async Task AnularAsync()
+    {
+        if (await IntentarAsync(async () => poliza = await Api.PostAsync<PolizaDetalleDto>($"/api/polizas/{Id}/anular", new AnularPolizaRequest(motivo)),
+                "Póliza anulada. Sus recibos pendientes se han anulado."))
+            anulando = false;
+    }
+
+    private async Task RenovarAsync()
+    {
+        PolizaDetalleDto? nueva = null;
+        if (await IntentarAsync(async () => nueva = await Api.PostAsync<PolizaDetalleDto>($"/api/polizas/{Id}/renovar")))
+            Nav.NavigateTo($"/polizas/{nueva!.Id}");
+    }
+
+    private async Task PagarAsync(int reciboId)
+    {
+        if (await IntentarAsync(() => Api.PostAsync<ReciboDto>($"/api/recibos/{reciboId}/pagar"), "Recibo pagado."))
+        {
+            var aviso = Aviso;
+            await IntentarAsync(async () => poliza = await Api.GetAsync<PolizaDetalleDto>($"/api/polizas/{Id}"));
+            Aviso = aviso;
+        }
+    }
+
+    private Task PdfAsync() => IntentarAsync(async () =>
+        await DescargarAsync($"{poliza!.Numero}.pdf", await Api.GetBytesAsync($"/api/polizas/{Id}/pdf"), "application/pdf"));
+}

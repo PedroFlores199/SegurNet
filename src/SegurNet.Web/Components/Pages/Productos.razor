@@ -1,0 +1,78 @@
+@page "/productos"
+@inherits PaginaBase
+
+<PageTitle>Productos · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador">
+    <h1>Productos y tarifas</h1>
+    <p class="suave">La prima base es el punto de partida del precio. Un cambio se aplica a las simulaciones y pólizas nuevas, y a las renovaciones.</p>
+    <Alertas Error="@Error" Aviso="@Aviso" />
+
+    <div class="tabla">
+        <table>
+            <thead><tr><th>Tipo</th><th>Nombre</th><th class="num">Prima base (€)</th><th>Activo</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var p in filas)
+                {
+                    <tr>
+                        <td>@p.Tipo</td>
+                        <td><input @bind="p.Nombre" /></td>
+                        <td class="num"><input class="corto" type="number" step="0.01" @bind="p.PrimaBase" /></td>
+                        <td><input type="checkbox" @bind="p.Activo" /></td>
+                        <td class="num"><button class="boton pequeno" disabled="@Ocupado" @onclick="() => GuardarAsync(p)">Guardar</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <section class="tarjeta">
+        <h2>Nuevo producto</h2>
+        <form class="en-linea" @onsubmit="CrearAsync">
+            <select @bind="nuevo.Tipo">
+                <option value="@TipoProducto.Hogar">Hogar</option>
+                <option value="@TipoProducto.Auto">Auto</option>
+            </select>
+            <input placeholder="Nombre" @bind="nuevo.Nombre" required />
+            <input class="corto" type="number" step="0.01" placeholder="Prima base" @bind="nuevo.PrimaBase" />
+            <button class="boton" type="submit" disabled="@Ocupado">Crear</button>
+        </form>
+    </section>
+</Protegido>
+
+@code {
+    private class Fila
+    {
+        public int Id { get; set; }
+        public TipoProducto Tipo { get; set; }
+        public string Nombre { get; set; } = "";
+        public decimal PrimaBase { get; set; }
+        public bool Activo { get; set; } = true;
+    }
+
+    private List<Fila> filas = [];
+    private Fila nuevo = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync(Roles.Administrador)) await CargarAsync();
+    }
+
+    private Task CargarAsync() => IntentarAsync(async () =>
+        filas = (await Api.GetAsync<List<ProductoDto>>("/api/productos"))
+            .Select(p => new Fila { Id = p.Id, Tipo = p.Tipo, Nombre = p.Nombre, PrimaBase = p.PrimaBase, Activo = p.Activo }).ToList());
+
+    private Task GuardarAsync(Fila p) => IntentarAsync(() =>
+        Api.PutAsync<ProductoDto>($"/api/productos/{p.Id}", new GuardarProductoRequest(p.Tipo, p.Nombre, p.PrimaBase, p.Activo)), $"«{p.Nombre}» guardado.");
+
+    private async Task CrearAsync()
+    {
+        if (await IntentarAsync(() => Api.PostAsync<ProductoDto>("/api/productos", new GuardarProductoRequest(nuevo.Tipo, nuevo.Nombre, nuevo.PrimaBase)), $"«{nuevo.Nombre}» creado."))
+        {
+            var aviso = Aviso;
+            nuevo = new Fila();
+            await CargarAsync();
+            Aviso = aviso;
+        }
+    }
+}

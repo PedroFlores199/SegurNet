@@ -1,7 +1,15 @@
 ﻿@page "/"
+@inherits PaginaBase
 
-<PageTitle>Home</PageTitle>
+<Protegido>
+    <IrA Url="@Destino" />
+</Protegido>
 
-<h1>Hello, world!</h1>
-
-Welcome to your new app.
+@code {
+    // Cada rol empieza en su pantalla principal.
+    private string Destino =>
+        Sesion.EnRol(Roles.Administrador) ? "/panel" :
+        Sesion.EnRol(Roles.Agente) ? "/clientes" :
+        Sesion.EnRol(Roles.Perito) ? "/siniestros" :
+        Sesion.EnRol(Roles.Cliente) ? "/polizas" : "/login";
+}

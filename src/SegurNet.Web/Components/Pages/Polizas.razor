@@ -1,0 +1,83 @@
+@page "/polizas"
+@inherits PaginaBase
+
+<PageTitle>@Titulo · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente,Cliente">
+    <div class="titulo">
+        <h1>@Titulo</h1>
+        @if (Sesion.EsGestion)
+        {
+            <a class="boton" href="/polizas/nueva">Nueva póliza</a>
+        }
+    </div>
+
+    <div class="filtros">
+        @if (Sesion.EsGestion)
+        {
+            <input placeholder="Número de póliza" @bind="numero" @bind:after="() => CargarAsync(1)" />
+        }
+        <select @bind="estado" @bind:after="() => CargarAsync(1)">
+            <option value="">Todos los estados</option>
+            @foreach (var e in Enum.GetValues<EstadoPoliza>())
+            {
+                <option value="@e">@e</option>
+            }
+        </select>
+    </div>
+
+    <Alertas Error="@Error" />
+
+    @if (pagina is null)
+    {
+        <p class="suave">Cargando…</p>
+    }
+    else if (pagina.Total == 0)
+    {
+        <p class="vacio">No hay pólizas.</p>
+    }
+    else
+    {
+        <div class="tabla">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Número</th>
+                        @if (Sesion.EsGestion) { <th>Cliente</th> }
+                        <th>Producto</th><th class="ocultar-movil">Bien asegurado</th><th class="ocultar-movil">Vigencia</th><th class="num">Prima anual</th><th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in pagina.Elementos)
+                    {
+                        <tr class="enlace" @onclick='() => Nav.NavigateTo($"/polizas/{p.Id}")'>
+                            <td><a href="/polizas/@p.Id">@(p.Numero ?? "Borrador")</a></td>
+                            @if (Sesion.EsGestion) { <td>@p.Cliente</td> }
+                            <td>@p.Producto</td>
+                            <td class="ocultar-movil">@p.BienAsegurado</td>
+                            <td class="ocultar-movil">@Fecha(p.FechaInicio) – @Fecha(p.FechaFin)</td>
+                            <td class="num">@Euros(p.PrimaAnual)</td>
+                            <td><Etiqueta Estado="@p.Estado.ToString()" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Paginador Actual="pagina.NumeroPagina" TotalPaginas="pagina.TotalPaginas" Cambiar="CargarAsync" />
+    }
+</Protegido>
+
+@code {
+    private Pagina<PolizaResumenDto>? pagina;
+    private string estado = "", numero = "";
+    private string Titulo => Sesion.EnRol(Roles.Cliente) ? "Mis pólizas" : "Pólizas";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente, Roles.Cliente)) await CargarAsync(1);
+    }
+
+    private Task CargarAsync(int numeroPagina) => IntentarAsync(async () =>
+        pagina = await Api.GetAsync<Pagina<PolizaResumenDto>>(
+            $"/api/polizas?estado={estado}&numero={Uri.EscapeDataString(numero)}&pagina={numeroPagina}&tamanoPagina=15"));
+}

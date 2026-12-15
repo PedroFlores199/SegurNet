@@ -1,0 +1,81 @@
+@page "/usuarios"
+@inherits PaginaBase
+
+<PageTitle>Usuarios · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador">
+    <h1>Usuarios</h1>
+    <Alertas Error="@Error" Aviso="@Aviso" />
+
+    <section class="tarjeta">
+        <h2>Nuevo usuario</h2>
+        <form class="rejilla" @onsubmit="CrearAsync">
+            <label>Nombre <input @bind="nombre" required /><Campo Texto="@ErrorDe("Nombre")" /></label>
+            <label>Correo <input type="email" @bind="email" required /><Campo Texto="@ErrorDe("Email")" /></label>
+            <label>Contraseña <input type="password" @bind="contrasena" required autocomplete="new-password" /><Campo Texto="@ErrorDe("Contrasena")" /></label>
+            <label>Rol
+                <select @bind="rol">
+                    @foreach (var r in Roles.Todos)
+                    {
+                        <option value="@r">@r</option>
+                    }
+                </select>
+            </label>
+            @if (rol == Roles.Cliente)
+            {
+                <label class="doble">Ficha del cliente
+                    <select @bind="clienteId">
+                        <option value="0">Elige el cliente</option>
+                        @foreach (var c in clientes)
+                        {
+                            <option value="@c.Id">@c.NombreCompleto · @c.Dni</option>
+                        }
+                    </select>
+                    <Campo Texto="@ErrorDe("ClienteId")" />
+                </label>
+            }
+            <div class="doble"><button class="boton" type="submit" disabled="@Ocupado">Dar de alta</button></div>
+        </form>
+    </section>
+
+    <div class="tabla">
+        <table>
+            <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th></tr></thead>
+            <tbody>
+                @foreach (var u in usuarios)
+                {
+                    <tr><td>@u.Nombre</td><td>@u.Email</td><td>@string.Join(", ", u.Roles)</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</Protegido>
+
+@code {
+    private IReadOnlyList<UsuarioDto> usuarios = [];
+    private IReadOnlyList<ClienteResumenDto> clientes = [];
+    private string nombre = "", email = "", contrasena = "", rol = Roles.Agente;
+    private int clienteId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Sesion.TieneAlgunRolAsync(Roles.Administrador)) return;
+        await IntentarAsync(async () =>
+        {
+            usuarios = await Api.GetAsync<List<UsuarioDto>>("/api/usuarios");
+            clientes = (await Api.GetAsync<Pagina<ClienteResumenDto>>("/api/clientes?tamanoPagina=100")).Elementos;
+        });
+    }
+
+    private async Task CrearAsync()
+    {
+        var request = new CrearUsuarioRequest(nombre, email, contrasena, rol, rol == Roles.Cliente && clienteId > 0 ? clienteId : null);
+        if (await IntentarAsync(() => Api.PostAsync<UsuarioDto>("/api/usuarios", request), $"Usuario {email} creado."))
+        {
+            var aviso = Aviso;
+            (nombre, email, contrasena) = ("", "", "");
+            await IntentarAsync(async () => usuarios = await Api.GetAsync<List<UsuarioDto>>("/api/usuarios"));
+            Aviso = aviso;
+        }
+    }
+}

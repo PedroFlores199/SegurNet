@@ -1,9 +1,59 @@
 ﻿@inherits LayoutComponentBase
+@inject ProveedorAutenticacion Sesion
+@inject NavigationManager Nav
 
-@Body
+<AuthorizeView>
+    <Authorized>
+        <header class="cabecera">
+            <a class="marca" href="/">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor" /><path d="M16 6l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V9z" fill="white" /></svg>
+                SegurNet
+            </a>
+            <button class="hamburguesa" aria-label="Menú" aria-expanded="@menuAbierto" @onclick="() => menuAbierto = !menuAbierto">☰</button>
+            <nav class="menu @(menuAbierto ? "abierto" : "")" @onclick="() => menuAbierto = false">
+                @foreach (var (url, texto) in Enlaces())
+                {
+                    <NavLink href="@url" Match="NavLinkMatch.All">@texto</NavLink>
+                }
+            </nav>
+            <div class="usuario">
+                <span title="@string.Join(", ", Sesion.Sesion?.Roles ?? [])">@context.User.Identity?.Name <small>@string.Join(", ", Sesion.Sesion?.Roles ?? [])</small></span>
+                <button class="boton secundario pequeno" @onclick="SalirAsync">Salir</button>
+            </div>
+        </header>
+        <main class="contenido">@Body</main>
+    </Authorized>
+    <NotAuthorized>
+        <main class="contenido sin-menu">@Body</main>
+    </NotAuthorized>
+</AuthorizeView>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Ha ocurrido un error inesperado.
+    <a href="." class="reload">Recargar</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private bool menuAbierto;
+
+    private IEnumerable<(string Url, string Texto)> Enlaces()
+    {
+        if (Sesion.EnRol(Roles.Administrador))
+            return [("/panel", "Panel"), ("/clientes", "Clientes"), ("/polizas", "Pólizas"), ("/recibos", "Recibos"),
+                    ("/siniestros", "Siniestros"), ("/usuarios", "Usuarios"), ("/productos", "Productos")];
+        if (Sesion.EnRol(Roles.Agente))
+            return [("/clientes", "Clientes"), ("/polizas/nueva", "Nueva póliza"), ("/polizas", "Pólizas"), ("/recibos", "Recibos"), ("/siniestros", "Siniestros")];
+        if (Sesion.EnRol(Roles.Perito))
+            return [("/siniestros", "Mis siniestros")];
+        if (Sesion.EnRol(Roles.Cliente))
+            return [("/polizas", "Mis pólizas"), ("/recibos", "Mis recibos"), ("/siniestros", "Mis partes"), ("/siniestros/nuevo", "Abrir un parte")];
+        return [];
+    }
+
+    private async Task SalirAsync()
+    {
+        await Sesion.CerrarSesionAsync();
+        Nav.NavigateTo("/login");
+    }
+}

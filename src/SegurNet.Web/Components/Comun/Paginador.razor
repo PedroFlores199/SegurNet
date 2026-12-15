@@ -1,0 +1,14 @@
+@if (TotalPaginas > 1)
+{
+    <nav class="paginador" aria-label="Páginas">
+        <button class="boton secundario" disabled="@(Actual <= 1)" @onclick="() => Cambiar.InvokeAsync(Actual - 1)">Anterior</button>
+        <span>Página @Actual de @TotalPaginas</span>
+        <button class="boton secundario" disabled="@(Actual >= TotalPaginas)" @onclick="() => Cambiar.InvokeAsync(Actual + 1)">Siguiente</button>
+    </nav>
+}
+
+@code {
+    [Parameter] public int Actual { get; set; }
+    [Parameter] public int TotalPaginas { get; set; }
+    [Parameter] public EventCallback<int> Cambiar { get; set; }
+}

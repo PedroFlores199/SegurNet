@@ -1,21 +1,38 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
+    <title>SegurNet</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f2bd9'/><path d='M16 6l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V9z' fill='white'/></svg>" />
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["SegurNet.Web.styles.css"]" />
     <ImportMap />
-    <HeadOutlet />
+    <HeadOutlet @rendermode="Interactivo" />
 </head>
 
 <body>
-    <Routes />
+    <Routes @rendermode="Interactivo" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script>
+        window.descargarFichero = (nombre, base64, tipo) => {
+            const enlace = document.createElement('a');
+            enlace.href = `data:${tipo};base64,${base64}`;
+            enlace.download = nombre;
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+        };
+    </script>
 </body>
 
 </html>
+
+@code {
+    // Sin prerenderizado: la sesión vive en el navegador (sessionStorage) y hace falta para pintar la primera página.
+    private static readonly IComponentRenderMode Interactivo = new InteractiveServerRenderMode(prerender: false);
+}

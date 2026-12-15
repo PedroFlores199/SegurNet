@@ -1,0 +1,83 @@
+@page "/recibos"
+@inherits PaginaBase
+
+<PageTitle>@Titulo · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente,Cliente">
+    <h1>@Titulo</h1>
+
+    <div class="filtros">
+        <select @bind="estado" @bind:after="() => CargarAsync(1)">
+            <option value="">Todos los estados</option>
+            @foreach (var e in Enum.GetValues<EstadoRecibo>())
+            {
+                <option value="@e">@e</option>
+            }
+        </select>
+    </div>
+
+    <Alertas Error="@Error" Aviso="@Aviso" />
+
+    @if (pagina is null)
+    {
+        <p class="suave">Cargando…</p>
+    }
+    else if (pagina.Total == 0)
+    {
+        <p class="vacio">No hay recibos.</p>
+    }
+    else
+    {
+        <div class="tabla">
+            <table>
+                <thead>
+                    <tr><th>Recibo</th>@if (Sesion.EsGestion) { <th class="ocultar-movil">Cliente</th> }<th>Vencimiento</th><th class="num">Importe</th><th>Estado</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in pagina.Elementos)
+                    {
+                        <tr>
+                            <td><a href="/polizas/@r.PolizaId">@r.Numero</a></td>
+                            @if (Sesion.EsGestion) { <td class="ocultar-movil">@r.Cliente</td> }
+                            <td>@Fecha(r.FechaVencimiento)</td>
+                            <td class="num">@Euros(r.Importe)</td>
+                            <td><Etiqueta Estado="@r.Estado.ToString()" /></td>
+                            <td class="num">
+                                @if (r.Estado is EstadoRecibo.Pendiente or EstadoRecibo.Impagado)
+                                {
+                                    <button class="boton pequeno" disabled="@Ocupado" @onclick="() => PagarAsync(r)">Pagar</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="suave">@pagina.Total recibos · @Euros(pagina.Elementos.Where(r => r.Estado is EstadoRecibo.Pendiente or EstadoRecibo.Impagado).Sum(r => r.Importe)) por cobrar en esta página</p>
+        <Paginador Actual="pagina.NumeroPagina" TotalPaginas="pagina.TotalPaginas" Cambiar="CargarAsync" />
+    }
+</Protegido>
+
+@code {
+    private Pagina<ReciboDto>? pagina;
+    private string estado = "";
+    private string Titulo => Sesion.EnRol(Roles.Cliente) ? "Mis recibos" : "Recibos";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente, Roles.Cliente)) await CargarAsync(1);
+    }
+
+    private Task CargarAsync(int numero) => IntentarAsync(async () =>
+        pagina = await Api.GetAsync<Pagina<ReciboDto>>($"/api/recibos?estado={estado}&pagina={numero}&tamanoPagina=20"));
+
+    private async Task PagarAsync(ReciboDto recibo)
+    {
+        if (await IntentarAsync(() => Api.PostAsync<ReciboDto>($"/api/recibos/{recibo.Id}/pagar"), $"Recibo {recibo.Numero} pagado."))
+        {
+            var aviso = Aviso;
+            await CargarAsync(pagina!.NumeroPagina);
+            Aviso = aviso;
+        }
+    }
+}

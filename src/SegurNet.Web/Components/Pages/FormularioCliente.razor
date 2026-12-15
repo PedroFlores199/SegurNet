@@ -1,0 +1,58 @@
+@inherits PaginaBase
+
+<form class="rejilla" @onsubmit="GuardarAsync">
+    <label>Nombre <input @bind="nombre" required /><Campo Texto="@ErrorDe("Nombre")" /></label>
+    <label>Apellidos <input @bind="apellidos" required /><Campo Texto="@ErrorDe("Apellidos")" /></label>
+    <label>DNI o NIE <input @bind="dni" placeholder="12345678Z" required /><Campo Texto="@ErrorDe("Dni")" /></label>
+    <label>Fecha de nacimiento <input type="date" @bind="fechaNacimiento" required /><Campo Texto="@ErrorDe("FechaNacimiento")" /></label>
+    <label>Correo <input type="email" @bind="email" required /><Campo Texto="@ErrorDe("Email")" /></label>
+    <label>Teléfono <input @bind="telefono" placeholder="612345678" required /><Campo Texto="@ErrorDe("Telefono")" /></label>
+    <label class="doble">Dirección <input @bind="direccion" required /><Campo Texto="@ErrorDe("Direccion")" /></label>
+    <label>Código postal <input @bind="codigoPostal" maxlength="5" required /><Campo Texto="@ErrorDe("CodigoPostal")" /></label>
+    @if (Sesion.EnRol(Roles.Administrador))
+    {
+        <label>Agente
+            <select @bind="agenteId">
+                <option value="">Elige un agente</option>
+                @foreach (var a in agentes)
+                {
+                    <option value="@a.Id">@a.Nombre</option>
+                }
+            </select>
+            <Campo Texto="@ErrorDe("AgenteId")" />
+        </label>
+    }
+    <div class="doble">
+        <Alertas Error="@Error" Aviso="@Aviso" />
+        <button class="boton" type="submit" disabled="@Ocupado">@(Cliente is null ? "Dar de alta" : "Guardar cambios")</button>
+    </div>
+</form>
+
+@code {
+    [Parameter] public ClienteDto? Cliente { get; set; }
+    [Parameter] public EventCallback<ClienteDto> Guardado { get; set; }
+
+    private string nombre = "", apellidos = "", dni = "", email = "", telefono = "", direccion = "", codigoPostal = "", agenteId = "";
+    private DateOnly fechaNacimiento = new(1990, 1, 1);
+    private IReadOnlyList<UsuarioDto> agentes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Cliente is { } c)
+            (nombre, apellidos, dni, fechaNacimiento, email, telefono, direccion, codigoPostal, agenteId) =
+                (c.Nombre, c.Apellidos, c.Dni, c.FechaNacimiento, c.Email, c.Telefono, c.Direccion, c.CodigoPostal, c.AgenteId);
+        if (Sesion.EnRol(Roles.Administrador))
+            await IntentarAsync(async () => agentes = await Api.GetAsync<List<UsuarioDto>>("/api/usuarios?rol=Agente"));
+    }
+
+    private async Task GuardarAsync()
+    {
+        var request = new GuardarClienteRequest(nombre, apellidos, dni, fechaNacimiento, email, telefono, direccion, codigoPostal,
+            string.IsNullOrEmpty(agenteId) ? null : agenteId);
+        ClienteDto? guardado = null;
+        var ok = await IntentarAsync(async () => guardado = Cliente is null
+            ? await Api.PostAsync<ClienteDto>("/api/clientes", request)
+            : await Api.PutAsync<ClienteDto>($"/api/clientes/{Cliente.Id}", request), "Cambios guardados.");
+        if (ok) await Guardado.InvokeAsync(guardado!);
+    }
+}

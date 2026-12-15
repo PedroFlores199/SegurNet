@@ -1,0 +1,81 @@
+@page "/clientes"
+@inherits PaginaBase
+
+<PageTitle>Clientes · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente">
+    <div class="titulo">
+        <h1>Clientes</h1>
+        <button class="boton" @onclick="() => mostrarAlta = !mostrarAlta">@(mostrarAlta ? "Cerrar" : "Nuevo cliente")</button>
+    </div>
+
+    @if (mostrarAlta)
+    {
+        <section class="tarjeta">
+            <h2>Nuevo cliente</h2>
+            <FormularioCliente Guardado="ClienteCreadoAsync" />
+        </section>
+    }
+
+    <form class="filtros" @onsubmit="() => BuscarAsync(1)">
+        <input placeholder="Nombre o apellidos" @bind="nombre" />
+        <input placeholder="DNI" @bind="dni" />
+        <select @bind="orden" @bind:after="() => BuscarAsync(1)">
+            <option value="nombre">Por apellidos (A-Z)</option>
+            <option value="-nombre">Por apellidos (Z-A)</option>
+            <option value="dni">Por DNI</option>
+            <option value="reciente">Más recientes</option>
+        </select>
+        <button class="boton secundario" type="submit">Buscar</button>
+    </form>
+
+    <Alertas Error="@Error" />
+
+    @if (pagina is null)
+    {
+        <p class="suave">Cargando…</p>
+    }
+    else if (pagina.Total == 0)
+    {
+        <p class="vacio">No hay clientes con esos datos.</p>
+    }
+    else
+    {
+        <div class="tabla">
+            <table>
+                <thead><tr><th>Nombre</th><th>DNI</th><th class="ocultar-movil">Correo</th><th class="ocultar-movil">Teléfono</th><th class="num">Pólizas activas</th></tr></thead>
+                <tbody>
+                    @foreach (var c in pagina.Elementos)
+                    {
+                        <tr class="enlace" @onclick='() => Nav.NavigateTo($"/clientes/{c.Id}")'>
+                            <td><a href="/clientes/@c.Id">@c.NombreCompleto</a></td>
+                            <td>@c.Dni</td>
+                            <td class="ocultar-movil">@c.Email</td>
+                            <td class="ocultar-movil">@c.Telefono</td>
+                            <td class="num">@c.PolizasActivas</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="suave">@pagina.Total clientes</p>
+        <Paginador Actual="pagina.NumeroPagina" TotalPaginas="pagina.TotalPaginas" Cambiar="BuscarAsync" />
+    }
+</Protegido>
+
+@code {
+    private Pagina<ClienteResumenDto>? pagina;
+    private string nombre = "", dni = "", orden = "nombre";
+    private bool mostrarAlta;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente)) await BuscarAsync(1);
+    }
+
+    private Task BuscarAsync(int numero) => IntentarAsync(async () =>
+        pagina = await Api.GetAsync<Pagina<ClienteResumenDto>>(
+            $"/api/clientes?nombre={Uri.EscapeDataString(nombre)}&dni={Uri.EscapeDataString(dni)}&orden={orden}&pagina={numero}&tamanoPagina=15"));
+
+    private void ClienteCreadoAsync(ClienteDto cliente) => Nav.NavigateTo($"/clientes/{cliente.Id}");
+}

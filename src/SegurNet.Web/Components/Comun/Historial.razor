@@ -1,0 +1,13 @@
+<ol class="historial">
+    @foreach (var c in Cambios.Reverse())
+    {
+        <li>
+            <div><strong>@(c.EstadoAnterior is null ? "Alta" : $"{Formato.Texto(c.EstadoAnterior)} → {Formato.Texto(c.EstadoNuevo)}")</strong>@(c.Motivo is null ? "" : $" · {c.Motivo}")</div>
+            <small>@FechaHora(c.Fecha) · @c.Usuario</small>
+        </li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CambioEstadoDto> Cambios { get; set; } = [];
+}

@@ -1,0 +1,121 @@
+@page "/panel"
+@inherits PaginaBase
+
+<PageTitle>Panel · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador">
+    <div class="titulo">
+        <h1>Resumen @anio</h1>
+        <div class="acciones">
+            <select @bind="anio" @bind:after="CargarAsync">
+                @for (var a = DateTime.Today.Year; a >= DateTime.Today.Year - 3; a--)
+                {
+                    <option value="@a">@a</option>
+                }
+            </select>
+            <button class="boton secundario" disabled="@Ocupado" @onclick="ProcesoNocturnoAsync" title="Impagos, suspensiones, vencimientos y avisos">Lanzar el proceso nocturno</button>
+        </div>
+    </div>
+
+    <Alertas Error="@Error" Aviso="@Aviso" />
+
+    @if (resumen is not null)
+    {
+        <div class="cifras">
+            <div class="cifra"><span>Primas cobradas</span><strong>@Euros(resumen.PrimasCobradas)</strong></div>
+            <div class="cifra"><span>Siniestros pagados</span><strong>@Euros(resumen.SiniestrosPagados)</strong></div>
+            <div class="cifra"><span>Siniestralidad</span><strong>@Porcentaje(resumen.Siniestralidad)</strong><small>pagado ÷ primas</small></div>
+            <div class="cifra"><span>Pólizas activas</span><strong>@resumen.PolizasActivas</strong></div>
+            <div class="cifra @(resumen.RecibosImpagados > 0 ? "alerta-cifra" : "")"><span>Recibos impagados</span><strong>@resumen.RecibosImpagados</strong></div>
+            <a class="cifra @(resumen.SiniestrosPendientesAprobacion > 0 ? "alerta-cifra" : "")" href="/siniestros"><span>Pendientes de tu aprobación</span><strong>@resumen.SiniestrosPendientesAprobacion</strong></a>
+        </div>
+
+        <div class="dos-columnas">
+            <section class="tarjeta">
+                <h2>Por producto</h2>
+                <div class="tabla">
+                    <table>
+                        <thead><tr><th>Producto</th><th class="num">Primas</th><th class="num">Pagado</th><th class="num">Siniestralidad</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in resumen.PorProducto)
+                            {
+                                <tr><td>@p.Producto</td><td class="num">@Euros(p.Primas)</td><td class="num">@Euros(p.Pagado)</td><td class="num">@Porcentaje(p.Siniestralidad)</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            <section class="tarjeta">
+                <h2>Siniestros abiertos este año, por estado</h2>
+                <ul class="barras">
+                    @{ var maximo = Math.Max(1, resumen.SiniestrosPorEstado.Max(s => s.Cantidad)); }
+                    @foreach (var s in resumen.SiniestrosPorEstado)
+                    {
+                        <li>
+                            <span>@Texto(s.Estado.ToString())</span>
+                            <span class="barra"><span class="relleno @Clase(s.Estado.ToString())" style="width:@(s.Cantidad * 100 / maximo)%"></span></span>
+                            <strong>@s.Cantidad</strong>
+                        </li>
+                    }
+                </ul>
+            </section>
+        </div>
+
+        <section class="tarjeta">
+            <h2>Por meses</h2>
+            @if (resumen.PorMes.Count == 0)
+            {
+                <p class="suave">No hay cobros ni pagos en @anio.</p>
+            }
+            else
+            {
+                <div class="tabla">
+                    <table>
+                        <thead><tr><th>Mes</th><th>Producto</th><th class="num">Primas cobradas</th><th class="num">Siniestros pagados</th><th class="num">Siniestralidad</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in resumen.PorMes)
+                            {
+                                <tr>
+                                    <td>@Mes(m.Mes)</td>
+                                    <td>@m.Producto</td>
+                                    <td class="num">@Euros(m.Primas)</td>
+                                    <td class="num">@Euros(m.Pagado)</td>
+                                    <td class="num">@Porcentaje(m.Siniestralidad)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</Protegido>
+
+@code {
+    private ResumenDto? resumen;
+
+    private static string Mes(int mes)
+    {
+        var nombre = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(mes);
+        return char.ToUpper(nombre[0]) + nombre[1..];
+    }
+    private int anio = DateTime.Today.Year;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Sesion.TieneAlgunRolAsync(Roles.Administrador)) await CargarAsync();
+    }
+
+    private Task CargarAsync() => IntentarAsync(async () => resumen = await Api.GetAsync<ResumenDto>($"/api/informes/resumen?anio={anio}"));
+
+    private async Task ProcesoNocturnoAsync()
+    {
+        SegurNet.Application.Tareas.ResultadoProcesoNocturno? r = null;
+        if (await IntentarAsync(async () => r = await Api.PostAsync<SegurNet.Application.Tareas.ResultadoProcesoNocturno>("/api/tareas/proceso-nocturno")))
+        {
+            await CargarAsync();
+            Aviso = $"Proceso nocturno hecho: {r!.RecibosImpagados} recibos pasan a impagados, {r.PolizasSuspendidas} pólizas suspendidas, " +
+                    $"{r.PolizasVencidas} vencidas y {r.AvisosEnviados} avisos de vencimiento enviados.";
+        }
+    }
+}

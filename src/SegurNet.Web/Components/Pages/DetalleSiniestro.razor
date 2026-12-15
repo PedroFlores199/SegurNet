@@ -1,0 +1,121 @@
+@page "/siniestros/{Id:int}"
+@inherits PaginaBase
+
+<PageTitle>Siniestro @(siniestro?.Numero ?? "") · SegurNet</PageTitle>
+
+<Protegido>
+    <p><a href="/siniestros">← Siniestros</a></p>
+    <Alertas Error="@Error" Aviso="@Aviso" />
+
+    @if (siniestro is not null)
+    {
+        <div class="titulo">
+            <div>
+                <h1>@siniestro.Numero <Etiqueta Estado="@siniestro.Estado.ToString()" />
+                    @if (siniestro.PendienteAprobacion) { <span class="etiqueta rojo">Pendiente de aprobación</span> }
+                </h1>
+                <p class="suave">
+                    Póliza @if (Sesion.EnRol(Roles.Perito)) { @siniestro.NumeroPoliza } else { <a href="/polizas/@siniestro.PolizaId">@siniestro.NumeroPoliza</a> }
+                    · @siniestro.Producto · @siniestro.Cliente
+                </p>
+            </div>
+        </div>
+
+        <div class="dos-columnas">
+            <section class="tarjeta">
+                <h2>El parte</h2>
+                <p>@siniestro.Descripcion</p>
+                <dl class="datos">
+                    <dt>Fecha del suceso</dt><dd>@Fecha(siniestro.FechaSuceso)</dd>
+                    <dt>Abierto el</dt><dd>@Fecha(siniestro.FechaApertura)</dd>
+                    <dt>Importe reclamado</dt><dd>@Euros(siniestro.ImporteReclamado)</dd>
+                    <dt>Valor asegurado</dt><dd>@Euros(siniestro.ValorAsegurado)</dd>
+                    <dt>Importe valorado</dt><dd>@Euros(siniestro.ImporteValorado)</dd>
+                    <dt>Perito</dt><dd>@(siniestro.Perito ?? "Sin asignar")</dd>
+                    @if (siniestro.FechaPago is { } pago) { <dt>Pagado el</dt><dd>@Fecha(pago)</dd> }
+                </dl>
+            </section>
+
+            <section class="tarjeta">
+                <h2>Historial</h2>
+                <Historial Cambios="siniestro.Historial" />
+            </section>
+        </div>
+
+        @if (Sesion.EsGestion && siniestro.Estado is EstadoSiniestro.Abierto or EstadoSiniestro.EnPeritaje)
+        {
+            <section class="tarjeta">
+                <h2>@(siniestro.PeritoId is null ? "Asignar perito" : "Cambiar de perito")</h2>
+                <div class="en-linea">
+                    <select @bind="peritoId">
+                        <option value="">Elige un perito</option>
+                        @foreach (var p in peritos)
+                        {
+                            <option value="@p.Id">@p.Nombre</option>
+                        }
+                    </select>
+                    <button class="boton" disabled="@(Ocupado || peritoId == "")" @onclick="AsignarAsync">Asignar</button>
+                </div>
+            </section>
+        }
+
+        @if ((Sesion.EnRol(Roles.Perito) || Sesion.EnRol(Roles.Administrador)) && siniestro.Estado == EstadoSiniestro.EnPeritaje && !siniestro.PendienteAprobacion)
+        {
+            <section class="tarjeta">
+                <h2>Valoración</h2>
+                <p class="suave">Como mucho el valor asegurado (@Euros(siniestro.ValorAsegurado)). Por encima de 3.000 € lo tiene que aprobar un administrador.</p>
+                <form class="en-linea" @onsubmit="ValorarAsync">
+                    <label>Importe valorado (€) <input type="number" step="0.01" @bind="importe" /></label>
+                    <button class="boton" type="submit" disabled="@Ocupado">Valorar</button>
+                </form>
+                <form class="en-linea" @onsubmit="RechazarAsync">
+                    <label>Motivo del rechazo <input @bind="motivo" /></label>
+                    <button class="boton peligro" type="submit" disabled="@Ocupado">Rechazar</button>
+                </form>
+            </section>
+        }
+
+        <div class="acciones">
+            @if (Sesion.EnRol(Roles.Administrador) && siniestro.PendienteAprobacion)
+            {
+                <button class="boton" disabled="@Ocupado" @onclick='() => AccionAsync("aprobar", "Valoración aprobada.")'>Aprobar @Euros(siniestro.ImporteValorado)</button>
+            }
+            @if (Sesion.EsGestion && siniestro.Estado == EstadoSiniestro.Aprobado)
+            {
+                <button class="boton" disabled="@Ocupado" @onclick='() => AccionAsync("pagar", "Siniestro pagado.")'>Pagar @Euros(siniestro.ImporteValorado)</button>
+            }
+        </div>
+    }
+</Protegido>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private SiniestroDetalleDto? siniestro;
+    private IReadOnlyList<UsuarioDto> peritos = [];
+    private string peritoId = "", motivo = "";
+    private decimal importe;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!await Sesion.TieneAlgunRolAsync()) return;
+        await IntentarAsync(async () =>
+        {
+            siniestro = await Api.GetAsync<SiniestroDetalleDto>($"/api/siniestros/{Id}");
+            importe = siniestro.ImporteValorado ?? siniestro.ImporteReclamado;
+            if (Sesion.EsGestion) peritos = await Api.GetAsync<List<UsuarioDto>>("/api/usuarios?rol=Perito");
+            peritoId = siniestro.PeritoId ?? "";
+        });
+    }
+
+    private Task AsignarAsync() => IntentarAsync(async () =>
+        siniestro = await Api.PostAsync<SiniestroDetalleDto>($"/api/siniestros/{Id}/asignar", new AsignarPeritoRequest(peritoId)), "Perito asignado.");
+
+    private Task ValorarAsync() => IntentarAsync(async () =>
+        siniestro = await Api.PostAsync<SiniestroDetalleDto>($"/api/siniestros/{Id}/valorar", new ValorarSiniestroRequest(importe)), "Valoración guardada.");
+
+    private Task RechazarAsync() => IntentarAsync(async () =>
+        siniestro = await Api.PostAsync<SiniestroDetalleDto>($"/api/siniestros/{Id}/rechazar", new RechazarSiniestroRequest(motivo)), "Siniestro rechazado.");
+
+    private Task AccionAsync(string accion, string aviso) => IntentarAsync(async () =>
+        siniestro = await Api.PostAsync<SiniestroDetalleDto>($"/api/siniestros/{Id}/{accion}"), aviso);
+}

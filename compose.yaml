@@ -1,4 +1,4 @@
-# docker compose up --build  →  web en http://localhost:5000, API en http://localhost:8080/docs, correos en http://localhost:8025
+# docker compose up --build  →  web en http://localhost:5100, API en http://localhost:8080/docs, correos en http://localhost:8025
 # Para desarrollar: docker compose up -d sqlserver mailpit  (y la API y la web con dotnet run)
 services:
   sqlserver:
@@ -48,7 +48,7 @@ services:
     environment:
       Api__Url: http://api:8080
     ports:
-      - "5000:8080"
+      - "5100:8080"
     depends_on:
       - api
 

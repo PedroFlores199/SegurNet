@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/logs/
+**/correos/
+.git/
+.github/
+.vs/
+.vscode/
+tests/
+docs/

@@ -1,0 +1,187 @@
+@page "/polizas/nueva"
+@inherits PaginaBase
+@implements IDisposable
+
+<PageTitle>Nueva póliza · SegurNet</PageTitle>
+
+<Protegido Roles="Administrador,Agente">
+    <h1>Nueva póliza</h1>
+    <p class="suave">El precio se calcula al momento mientras rellenas los datos. Nada se guarda hasta que pulses un botón.</p>
+
+    <div class="dos-columnas">
+        <section class="tarjeta">
+            <div class="rejilla">
+                <label class="doble">Cliente
+                    <select @bind="clienteId">
+                        <option value="0">Elige un cliente</option>
+                        @foreach (var c in clientes)
+                        {
+                            <option value="@c.Id">@c.NombreCompleto · @c.Dni</option>
+                        }
+                    </select>
+                    <Campo Texto="@ErrorDe("ClienteId")" />
+                </label>
+                <label>Producto
+                    <select @bind="productoId" @bind:after="SimularAsync">
+                        @foreach (var p in productos.Where(p => p.Activo))
+                        {
+                            <option value="@p.Id">@p.Nombre (@p.Tipo)</option>
+                        }
+                    </select>
+                </label>
+                <label>Forma de pago
+                    <select @bind="formaPago" @bind:after="SimularAsync">
+                        <option value="@FormaPago.Anual">Anual (1 recibo)</option>
+                        <option value="@FormaPago.Trimestral">Trimestral (4 recibos, +3 %)</option>
+                    </select>
+                </label>
+                <label>Fecha de inicio <input type="date" @bind="fechaInicio" /><Campo Texto="@ErrorDe("FechaInicio")" /></label>
+            </div>
+
+            @if (EsHogar)
+            {
+                <h2>Vivienda</h2>
+                <div class="rejilla">
+                    <label class="doble">Dirección <input @bind="direccion" /><Campo Texto="@ErrorDe("Direccion")" /></label>
+                    <label>Metros cuadrados <input type="number" @bind="metros" @bind:event="oninput" @bind:after="SimularConEsperaAsync" /><Campo Texto="@ErrorDe("MetrosCuadrados")" /></label>
+                    <label>Año de construcción <input type="number" @bind="anioConstruccion" @bind:event="oninput" @bind:after="SimularConEsperaAsync" /><Campo Texto="@ErrorDe("AnioConstruccion")" /></label>
+                    <label>Valor del contenido (€) <input type="number" step="100" @bind="valorContenido" @bind:event="oninput" @bind:after="SimularConEsperaAsync" /><Campo Texto="@ErrorDe("ValorContenido")" /></label>
+                </div>
+            }
+            else
+            {
+                <h2>Vehículo</h2>
+                <div class="rejilla">
+                    <label>Matrícula <input @bind="matricula" placeholder="1234BCD" /><Campo Texto="@ErrorDe("Matricula")" /></label>
+                    <label>Marca <input @bind="marca" /><Campo Texto="@ErrorDe("Marca")" /></label>
+                    <label>Modelo <input @bind="modelo" /><Campo Texto="@ErrorDe("Modelo")" /></label>
+                    <label>Año <input type="number" @bind="anioVehiculo" @bind:event="oninput" @bind:after="SimularConEsperaAsync" /><Campo Texto="@ErrorDe("Anio")" /></label>
+                    <label>Valor (€) <input type="number" step="100" @bind="valorVehiculo" @bind:event="oninput" @bind:after="SimularConEsperaAsync" /><Campo Texto="@ErrorDe("Valor")" /></label>
+                    <label>Edad del conductor principal <input type="number" @bind="edadConductor" @bind:event="oninput" @bind:after="SimularConEsperaAsync" /><Campo Texto="@ErrorDe("EdadConductor")" /></label>
+                </div>
+            }
+        </section>
+
+        <aside class="tarjeta precio">
+            <h2>Precio</h2>
+            @if (simulacion is null)
+            {
+                <p class="suave">@(errorSimulacion ?? "Rellena los datos para ver el precio.")</p>
+            }
+            else
+            {
+                <table class="desglose">
+                    @foreach (var linea in simulacion.Desglose)
+                    {
+                        <tr><td>@linea.Concepto</td><td class="num">@Euros(linea.Importe)</td></tr>
+                    }
+                    <tr class="total"><td>Prima anual</td><td class="num">@Euros(simulacion.PrimaAnual)</td></tr>
+                </table>
+                <p class="suave">
+                    @if (simulacion.Recibos.Count == 1)
+                    {
+                        <text>Un recibo de @Euros(simulacion.Recibos[0]).</text>
+                    }
+                    else
+                    {
+                        <text>4 recibos: @string.Join(" + ", simulacion.Recibos.Select(Euros)).</text>
+                    }
+                </p>
+                @if (errorSimulacion is not null) { <p class="error-campo">@errorSimulacion</p> }
+            }
+
+            <Alertas Error="@Error" />
+            <div class="acciones">
+                <button class="boton" disabled="@(Ocupado || clienteId == 0)" @onclick="() => GuardarAsync(emitir: true)">Emitir póliza</button>
+                <button class="boton secundario" disabled="@(Ocupado || clienteId == 0)" @onclick="() => GuardarAsync(emitir: false)">Guardar borrador</button>
+            </div>
+        </aside>
+    </div>
+</Protegido>
+
+@code {
+    [SupplyParameterFromQuery] public int? ClienteId { get; set; }
+
+    private IReadOnlyList<ProductoDto> productos = [];
+    private IReadOnlyList<ClienteResumenDto> clientes = [];
+    private SimulacionDto? simulacion;
+    private string? errorSimulacion;
+    private CancellationTokenSource? espera;
+
+    private int clienteId, productoId;
+    private FormaPago formaPago = FormaPago.Anual;
+    private DateOnly fechaInicio = DateOnly.FromDateTime(DateTime.Today);
+    private string direccion = "", matricula = "", marca = "", modelo = "";
+    // Los números admiten estar vacíos mientras se escribe (si no, al borrar el campo vuelve al valor anterior).
+    private int? metros = 90, anioConstruccion = 2000, anioVehiculo = DateTime.Today.Year - 3, edadConductor = 35;
+    private decimal? valorContenido = 20000, valorVehiculo = 15000;
+
+    private bool EsHogar => productos.FirstOrDefault(p => p.Id == productoId)?.Tipo != TipoProducto.Auto;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Sesion.TieneAlgunRolAsync(Roles.Administrador, Roles.Agente)) return;
+        await IntentarAsync(async () =>
+        {
+            productos = await Api.GetAsync<List<ProductoDto>>("/api/productos");
+            clientes = (await Api.GetAsync<Pagina<ClienteResumenDto>>("/api/clientes?tamanoPagina=100")).Elementos;
+        });
+        productoId = productos.FirstOrDefault(p => p.Activo)?.Id ?? 0;
+        clienteId = ClienteId ?? 0;
+        await SimularAsync();
+    }
+
+    private DatosVivienda? Vivienda => EsHogar ? new(direccion, metros ?? 0, anioConstruccion ?? 0, valorContenido ?? 0) : null;
+    private DatosVehiculo? Vehiculo => EsHogar ? null : new(matricula, marca, modelo, anioVehiculo ?? 0, valorVehiculo ?? 0, edadConductor ?? 0);
+
+    /// <summary>Mientras se escribe, espera un poco antes de llamar a la API para no hacerlo en cada tecla.</summary>
+    private async Task SimularConEsperaAsync()
+    {
+        espera?.Cancel();
+        espera = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, espera.Token);
+            await SimularAsync();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task SimularAsync()
+    {
+        if (productoId == 0) return;
+        // El simulador no necesita la dirección ni la matrícula; se rellenan con un valor de ejemplo si faltan.
+        var vivienda = Vivienda is { } v ? v with { Direccion = string.IsNullOrWhiteSpace(v.Direccion) ? "—" : v.Direccion } : null;
+        var vehiculo = Vehiculo is { } h ? h with
+        {
+            Matricula = string.IsNullOrWhiteSpace(h.Matricula) ? "0000BBB" : h.Matricula,
+            Marca = string.IsNullOrWhiteSpace(h.Marca) ? "—" : h.Marca,
+            Modelo = string.IsNullOrWhiteSpace(h.Modelo) ? "—" : h.Modelo
+        } : null;
+        try
+        {
+            simulacion = await Api.PostAsync<SimulacionDto>("/api/polizas/simular", new SimularPolizaRequest(productoId, formaPago, vivienda, vehiculo));
+            errorSimulacion = null;
+        }
+        catch (ErrorApi ex)
+        {
+            errorSimulacion = ex.Message;
+        }
+        StateHasChanged();
+    }
+
+    private async Task GuardarAsync(bool emitir)
+    {
+        PolizaDetalleDto? poliza = null;
+        var ok = await IntentarAsync(async () =>
+        {
+            poliza = await Api.PostAsync<PolizaDetalleDto>("/api/polizas",
+                new CrearPolizaRequest(clienteId, productoId, fechaInicio, formaPago, Vivienda, Vehiculo));
+            if (emitir) poliza = await Api.PostAsync<PolizaDetalleDto>($"/api/polizas/{poliza.Id}/emitir");
+        });
+        if (ok) Nav.NavigateTo($"/polizas/{poliza!.Id}");
+        else if (poliza is not null) Nav.NavigateTo($"/polizas/{poliza.Id}");
+    }
+
+    public void Dispose() => espera?.Cancel();
+}
