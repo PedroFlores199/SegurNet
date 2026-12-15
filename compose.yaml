@@ -1,0 +1,56 @@
+# docker compose up --build  →  web en http://localhost:5000, API en http://localhost:8080/docs, correos en http://localhost:8025
+# Para desarrollar: docker compose up -d sqlserver mailpit  (y la API y la web con dotnet run)
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "SegurNet_2026!"
+      MSSQL_PID: Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+  api:
+    build:
+      context: .
+      dockerfile: src/SegurNet.Api/Dockerfile
+    environment:
+      ConnectionStrings__SegurNet: "Server=sqlserver,1433;Database=SegurNet;User Id=sa;Password=SegurNet_2026!;TrustServerCertificate=True"
+      Jwt__Clave: "${JWT_CLAVE:-clave-de-la-demo-con-docker-compose-cambiala-0123456789}"
+      Correo__Host: mailpit
+    ports:
+      - "8080:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: src/SegurNet.Web/Dockerfile
+    environment:
+      Api__Url: http://api:8080
+    ports:
+      - "5000:8080"
+    depends_on:
+      - api
+
+volumes:
+  sqldata:
